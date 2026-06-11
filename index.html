@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Warzone"/>
+<meta name="theme-color" content="#1d6fa5"/>
+<title>Wiggly Warzone</title>
+<!-- PWA: installable + offline -->
+<link rel="manifest" href="manifest.webmanifest"/>
+<link rel="icon" href="icon.svg" type="image/svg+xml"/>
+<link rel="apple-touch-icon" href="icon.svg"/>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; touch-action:none; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#5fb7e6; font-family:'Comic Sans MS','Trebuchet MS',Arial,sans-serif; }
+  #wrap { position:fixed; inset:0; }
+  canvas { display:block; width:100%; height:100%; }
+
+  /* ---- HUD ---- */
+  #hud { position:absolute; top:0; left:0; right:0; padding:6px 8px; display:flex; gap:8px; align-items:flex-start; pointer-events:none; z-index:10; }
+  .teambars { flex:1; display:flex; flex-direction:column; gap:3px; max-width:46%; }
+  .tbar { display:flex; align-items:center; gap:5px; font-size:11px; color:#fff; text-shadow:1px 1px 0 #0007; }
+  .tbar .nm { width:54px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:bold; }
+  .tbar .bg { flex:1; height:9px; background:#0005; border-radius:5px; overflow:hidden; border:1px solid #0004; }
+  .tbar .fl { height:100%; transition:width .25s; }
+  #topright { margin-left:auto; text-align:right; color:#fff; text-shadow:1px 1px 0 #0008; }
+  #timer { font-size:30px; font-weight:bold; line-height:1; }
+  #wind { font-size:13px; margin-top:2px; }
+  #turninfo { position:absolute; top:54px; left:0; right:0; text-align:center; color:#fff; font-size:15px; font-weight:bold; text-shadow:1px 1px 0 #0009; pointer-events:none; z-index:9; }
+
+  /* ---- Controls ---- */
+  /* side clusters sit in the bottom corners (ideal for landscape two-thumb play);
+     safe-area insets keep them clear of notches / the home bar */
+  #controls { position:absolute; left:0; right:0; bottom:0; height:160px; z-index:10; pointer-events:none;
+              padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .btn { position:absolute; pointer-events:auto; display:flex; align-items:center; justify-content:center;
+         background:rgba(255,255,255,.16); border:2px solid rgba(255,255,255,.55); color:#fff;
+         border-radius:50%; font-size:26px; box-shadow:0 2px 6px #0004; text-shadow:1px 1px 0 #0006; backdrop-filter:blur(2px);
+         text-align:center; }
+  .btn:active { background:rgba(255,255,255,.4); transform:scale(.94); }
+  #bLeft  { left:10px;  bottom:10px;  width:62px; height:62px; }
+  #bRight { left:80px;  bottom:10px;  width:62px; height:62px; }
+  #bJump  { left:45px;  bottom:80px;  width:62px; height:62px; font-size:24px; }
+  #bSwitch{ left:10px;  bottom:150px; width:60px; height:60px; font-size:11px; font-weight:bold; line-height:1.05; background:rgba(135,90,210,.5); }
+  #bUp    { right:90px; bottom:80px;  width:56px; height:56px; }
+  #bDown  { right:90px; bottom:10px;  width:56px; height:56px; }
+  #bFire  { right:14px; bottom:10px;  width:74px; height:74px; font-size:15px; font-weight:bold; background:rgba(230,70,50,.55); border-color:#fff; }
+  #bFire:active { background:rgba(230,70,50,.85); }
+  #bWeap  { right:14px; bottom:92px;  width:56px; height:56px; font-size:26px; background:rgba(60,120,200,.5); }
+
+  /* horizontal power meter, centred along the bottom (clear of the side clusters) */
+  #powerwrap { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(16px + env(safe-area-inset-bottom));
+               width:200px; max-width:46vw; height:18px; background:#0006; border-radius:10px; overflow:hidden;
+               border:2px solid #fff9; display:none; z-index:11; box-shadow:0 2px 6px #0005; }
+  #powerfill { position:absolute; left:0; top:0; bottom:0; width:0%;
+               background:linear-gradient(90deg,#2ecc40,#ffdc00,#ff4136); }
+  #powerwrap::after { content:'POWER'; position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+                      font-size:10px; font-weight:bold; color:#fff; text-shadow:0 1px 2px #000; letter-spacing:2px; }
+
+  #weaponlabel { position:absolute; right:14px; bottom:calc(154px + env(safe-area-inset-bottom)); color:#fff; font-size:12px; font-weight:bold;
+                 text-shadow:1px 1px 0 #0009; text-align:right; pointer-events:none; z-index:10; }
+
+  /* ---- Weapon menu ---- */
+  #weapmenu { position:absolute; inset:0; background:rgba(10,20,35,.82); z-index:30; display:none;
+              flex-direction:column; padding:14px; pointer-events:auto; }
+  #weapmenu h2 { color:#fff; text-align:center; margin-bottom:10px; font-size:18px; text-shadow:1px 1px 0 #000; }
+  #weapgrid { flex:1; display:grid; grid-template-columns:repeat(3,1fr); gap:10px; align-content:start; overflow:auto; }
+  .wcell { background:#ffffff14; border:2px solid #ffffff33; border-radius:14px; padding:8px 4px; text-align:center; color:#fff; }
+  .wcell:active { background:#ffffff33; }
+  .wcell.disabled { opacity:.35; }
+  .wcell .ico { font-size:30px; }
+  .wcell .wn { font-size:11px; margin-top:3px; line-height:1.1; }
+  .wcell .am { font-size:11px; color:#ffdc00; font-weight:bold; }
+  #weapclose { margin-top:10px; padding:12px; background:#e6463288; border:2px solid #fff; border-radius:12px; color:#fff; font-size:16px; text-align:center; font-weight:bold; }
+
+  /* ---- Overlays (start / pass / win) ---- */
+  .overlay { position:absolute; inset:0; z-index:40; display:flex; flex-direction:column; align-items:center; justify-content:center;
+             padding:20px; text-align:center; color:#fff; pointer-events:auto; }
+  #start { background:linear-gradient(160deg,#3aa6dd,#1d6fa5 60%,#0d4a73); }
+  #pass  { background:rgba(8,16,28,.92); display:none; }
+  #win   { background:rgba(8,16,28,.94); display:none; }
+  .title { font-size:42px; font-weight:bold; text-shadow:3px 3px 0 #0006; letter-spacing:1px; line-height:1; }
+  .sub { font-size:15px; opacity:.92; margin-top:6px; }
+  .card { background:#ffffff14; border:2px solid #ffffff30; border-radius:18px; padding:16px; margin-top:18px; width:100%; max-width:360px; }
+  .row { display:flex; align-items:center; justify-content:space-between; margin:10px 0; font-size:15px; }
+  .stepper { display:flex; align-items:center; gap:12px; }
+  .stepper button { width:40px; height:40px; border-radius:10px; border:2px solid #fff8; background:#ffffff22; color:#fff; font-size:22px; font-weight:bold; }
+  .stepper button:active { background:#ffffff44; }
+  .stepper .val { font-size:22px; font-weight:bold; min-width:30px; }
+  .bigbtn { margin-top:18px; padding:15px 30px; font-size:20px; font-weight:bold; border:none; border-radius:14px;
+            background:linear-gradient(#ffce3a,#f5a623); color:#5a3500; box-shadow:0 4px 0 #b87400; }
+  .bigbtn:active { transform:translateY(3px); box-shadow:0 1px 0 #b87400; }
+  .small { font-size:12px; opacity:.8; margin-top:14px; max-width:340px; line-height:1.5; }
+  #passname { font-size:30px; font-weight:bold; margin:10px 0; }
+  #passdot { width:26px; height:26px; border-radius:50%; display:inline-block; vertical-align:middle; margin-right:8px; border:2px solid #fff; }
+  #muteBtn { position:absolute; top:8px; right:8px; z-index:35; pointer-events:auto; width:38px; height:38px; border-radius:50%;
+             background:#0004; border:2px solid #fff7; color:#fff; font-size:18px; display:none; }
+  .credit { position:absolute; bottom:10px; font-size:11px; opacity:.65; }
+
+  /* overlays scroll on short screens so nothing gets cut off */
+  .overlay { overflow-y:auto; }
+
+  /* ---- Landscape tuning (the primary target) ---- */
+  @media (orientation:landscape){
+    #controls { height:148px; }
+    /* tighten the menus/overlays for short viewports */
+    .title { font-size:32px; }
+    .card { margin-top:10px; padding:12px; max-width:420px; }
+    .row { margin:7px 0; }
+    .small { margin-top:8px; }
+    .bigbtn { margin-top:10px; padding:11px 26px; font-size:18px; }
+    #weapgrid { grid-template-columns:repeat(5,1fr); }
+    #weapmenu h2 { margin-bottom:6px; font-size:16px; }
+    .overlay { justify-content:flex-start; padding-top:14px; }
+  }
+  /* very short screens: shrink controls a touch */
+  @media (max-height:430px){
+    #controls { height:128px; }
+    #bSwitch { bottom:130px; }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div class="teambars" id="teambars"></div>
+    <div id="topright">
+      <div id="timer">--</div>
+      <div id="wind">Wind: --</div>
+    </div>
+  </div>
+  <div id="turninfo"></div>
+
+  <button id="muteBtn">🔊</button>
+
+  <div id="weaponlabel"></div>
+  <div id="powerwrap"><div id="powerfill"></div></div>
+
+  <div id="controls">
+    <div class="btn" id="bLeft">◀</div>
+    <div class="btn" id="bRight">▶</div>
+    <div class="btn" id="bJump">⤴</div>
+    <div class="btn" id="bSwitch">🪱<br>SWAP</div>
+    <div class="btn" id="bUp">▲</div>
+    <div class="btn" id="bDown">▼</div>
+    <div class="btn" id="bWeap">🎒</div>
+    <div class="btn" id="bFire">FIRE</div>
+  </div>
+
+  <div id="weapmenu">
+    <h2>Choose your weapon</h2>
+    <div id="weapgrid"></div>
+    <div id="weapclose">Close</div>
+  </div>
+
+  <!-- Start screen -->
+  <div id="start" class="overlay">
+    <div class="title">🪱 Wiggly Warzone</div>
+    <div class="sub">Pass-and-play artillery mayhem</div>
+    <div class="card">
+      <div class="row"><span>Teams</span>
+        <div class="stepper"><button id="teamMinus">−</button><span class="val" id="teamVal">2</span><button id="teamPlus">+</button></div>
+      </div>
+      <div class="row"><span>Worms each</span>
+        <div class="stepper"><button id="wormMinus">−</button><span class="val" id="wormVal">3</span><button id="wormPlus">+</button></div>
+      </div>
+      <div id="teamPreview" style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:6px;"></div>
+    </div>
+    <button class="bigbtn" id="startBtn">START BATTLE</button>
+    <div class="small"><b>◀ ▶</b> walk, <b>⤴</b> jump, <b>▲ ▼</b> aim, hold <b>FIRE</b> to charge power. <b>🪱 SWAP</b> picks a different worm (before you move). <b>🎒</b> opens weapons — tap the map to aim Air Strike / Super Sheep / Teleport. Drag to look around. Hand the phone over when prompted. Last team wiggling wins!</div>
+    <div class="credit">A self-contained HTML game</div>
+  </div>
+
+  <!-- Pass the phone -->
+  <div id="pass" class="overlay">
+    <div style="font-size:20px;opacity:.85;">Pass the phone to</div>
+    <div id="passname"><span id="passdot"></span><span id="passlabel"></span></div>
+    <div id="passworm" style="font-size:15px;opacity:.8;"></div>
+    <button class="bigbtn" id="passBtn">TAP TO START TURN</button>
+  </div>
+
+  <!-- Win -->
+  <div id="win" class="overlay">
+    <div class="title" id="winTitle">🏆</div>
+    <div id="winSub" class="sub" style="font-size:20px;margin-top:14px;"></div>
+    <button class="bigbtn" id="rematchBtn">REMATCH</button>
+    <button class="bigbtn" id="menuBtn" style="background:linear-gradient(#9bd,#69a);color:#fff;box-shadow:0 4px 0 #357;">MAIN MENU</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+(function(){
+//==================================================================
+// CONSTANTS & GLOBALS
+//==================================================================
+const WORLD_W = 2600, WORLD_H = 900;
+const GRAV = 0.42;
+const MAXFALL = 16;
+const R = 11;                 // worm radius
+const CLIMB = 16;             // max walkable step
+const FALL_DMG_SPEED = 9.5;
+const TURN_TIME = 35;         // seconds
+const RETREAT_TIME = 4;       // seconds of movement after firing
+const AFTERMATH_TIME = 2.6;   // extra linger after the last projectile clears, to watch the boom
+const MAX_RESOLVE_TIME = 18;  // hard watchdog so a turn can never hang
+const WALK_SPEED = 1.35;      // world px per frame
+const JUMP_VY = -6.4, JUMP_VX = 2.6;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let cssW=0, cssH=0, dpr=1, zoom=1;
+
+const cam = { x:0, y:0, tx:0, ty:0, userPan:false, panT:0 };
+
+// terrain
+const terrCan = document.createElement('canvas');
+terrCan.width = WORLD_W; terrCan.height = WORLD_H;
+const tctx = terrCan.getContext('2d');
+let mask = new Uint8Array(WORLD_W*WORLD_H);
+
+// game state
+let teams=[];          // {name,color,dark,worms[],ptr,voice}
+let worms=[];          // flat list
+let active=0;          // team index
+let projectiles=[];
+let particles=[];
+let floaters=[];       // floating damage text
+let clouds=[];
+let wind=0;            // -1..1
+let phase='START';     // START, PASS, AIM, RETREAT, OVER
+let turnTimer=0, retreatTimer=0, firedThisTurn=false;
+let aftermathTimer=0, wasProj=false, resolveElapsed=0;
+let movedThisTurn=false;
+let birds=[];
+let curWeapon=0;
+let charging=false, power=0;
+let shake=0, shakeT=0;
+let target=null;       // pending target marker {x,y}
+let frame=0;
+let settleTimer=0;
+
+const TEAM_DEFS=[
+  {name:'Red Wrigglers', color:'#ff4d4d', dark:'#a01818', voice:{base:300,type:'square'}},
+  {name:'Blue Squigglers', color:'#4d9bff', dark:'#1850a0', voice:{base:220,type:'sawtooth'}},
+  {name:'Green Grubs', color:'#52d452', dark:'#1f8a1f', voice:{base:380,type:'square'}},
+  {name:'Pink Pinchers', color:'#ff7bd0', dark:'#b0307a', voice:{base:460,type:'triangle'}},
+];
+const WORM_NAMES=['Wiggles','Squirm','Noodle','Mr. Pinch','Sir Slither','Dr. Bend','Gus','Pickle','Tiny','Boomer','Spud','Nibbles','Slinky','Wormtilda','Earl','Curly'];
+
+//==================================================================
+// WEAPONS
+//==================================================================
+// mode: 'charge' (hold fire to set power, projectile), 'instant', 'place', 'target', 'skip'
+const WEAPONS=[
+  {id:'bazooka', name:'Bazooka', icon:'🚀', mode:'charge', ammo:Infinity, wind:true, radius:42, dmg:48, bounce:false},
+  {id:'grenade', name:'Grenade', icon:'💣', mode:'charge', ammo:Infinity, wind:false, radius:42, dmg:48, bounce:true, fuse:240},
+  {id:'cluster', name:'Cluster Bomb', icon:'💥', mode:'charge', ammo:3, wind:false, radius:34, dmg:30, bounce:true, fuse:180, spawn:'cluster'},
+  {id:'banana',  name:'Banana Bomb', icon:'🍌', mode:'charge', ammo:2, wind:false, radius:40, dmg:38, bounce:true, fuse:240, spawn:'banana'},
+  {id:'holy',    name:'Holy Hand Grenade', icon:'😇', mode:'charge', ammo:1, wind:false, radius:80, dmg:75, bounce:true, fuse:300, holy:true},
+  {id:'sheep',   name:'Sheep', icon:'🐑', mode:'charge', ammo:2, wind:false, radius:50, dmg:52, bounce:true, fuse:300, sheep:true},
+  {id:'shotgun', name:'Shotgun', icon:'🔫', mode:'instant', ammo:Infinity, radius:14, dmg:26},
+  {id:'dynamite',name:'Dynamite', icon:'🧨', mode:'place', ammo:3, radius:58, dmg:58, bounce:true, fuse:180},
+  {id:'airstrike',name:'Air Strike', icon:'✈️', mode:'target', ammo:2, radius:36, dmg:38},
+  {id:'supersheep',name:'Super Sheep', icon:'🐏', mode:'target', ammo:1, radius:66, dmg:62, sheep:true},
+  {id:'teleport',name:'Teleport', icon:'🌀', mode:'target', ammo:3},
+  {id:'skip',    name:'Skip Go', icon:'⏭️', mode:'skip', ammo:Infinity},
+];
+function weaponById(id){ return WEAPONS.find(w=>w.id===id); }
+
+//==================================================================
+// AUDIO  (synthesized cartoon voices + sfx)
+//==================================================================
+let actx=null, master=null, muted=false;
+function initAudio(){
+  if(actx) { if(actx.state==='suspended') actx.resume(); return; }
+  try{
+    actx=new (window.AudioContext||window.webkitAudioContext)();
+    master=actx.createGain(); master.gain.value=0.55; master.connect(actx.destination);
+  }catch(e){ actx=null; }
+}
+function tone(freq, start, dur, type, vol, glide){
+  if(!actx||muted) return;
+  const t0=actx.currentTime+start;
+  const o=actx.createOscillator(), g=actx.createGain();
+  o.type=type||'square';
+  o.frequency.setValueAtTime(Math.max(30,freq), t0);
+  if(glide) o.frequency.exponentialRampToValueAtTime(Math.max(30,glide), t0+dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.linearRampToValueAtTime(vol||0.2, t0+0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  o.connect(g); g.connect(master);
+  o.start(t0); o.stop(t0+dur+0.03);
+}
+function noise(start, dur, vol, lp){
+  if(!actx||muted) return;
+  const t0=actx.currentTime+start;
+  const n=Math.floor(actx.sampleRate*dur);
+  const buf=actx.createBuffer(1,n,actx.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/n,1.5);
+  const src=actx.createBufferSource(); src.buffer=buf;
+  const f=actx.createBiquadFilter(); f.type='lowpass'; f.frequency.value=lp||1200;
+  const g=actx.createGain(); g.gain.value=vol||0.3;
+  src.connect(f); f.connect(g); g.connect(master);
+  src.start(t0);
+}
+// gibberish speech in a team's voice
+function say(voice, syll, moodUp){
+  initAudio(); if(!actx||muted) return;
+  const n=syll||(2+Math.floor(Math.random()*3));
+  let t=0;
+  for(let i=0;i<n;i++){
+    const prog=n>1? i/(n-1):0;
+    const wob=0.75+Math.random()*0.7;
+    let f=voice.base*wob*(moodUp? (0.85+prog*0.5) : 1);
+    tone(f, t, 0.085, voice.type, 0.16, f*(0.9+Math.random()*0.3));
+    t+=0.085+Math.random()*0.04;
+  }
+}
+const SFX={
+  fire(){ initAudio(); noise(0,0.18,0.35,2200); tone(180,0,0.22,'sawtooth',0.18,420); },
+  explode(){ initAudio(); noise(0,0.45,0.6,900); tone(120,0,0.5,'square',0.3,40); tone(70,0.02,0.45,'sine',0.25,30); },
+  smallpop(){ initAudio(); noise(0,0.18,0.3,1400); tone(150,0,0.18,'square',0.18,50); },
+  bounce(){ initAudio(); tone(420,0,0.07,'square',0.1,300); },
+  jump(){ initAudio(); tone(260,0,0.16,'sine',0.16,520); },
+  select(){ initAudio(); tone(660,0,0.05,'square',0.12,880); },
+  shot(){ initAudio(); noise(0,0.12,0.4,3000); tone(220,0,0.1,'square',0.18,120); },
+  splash(){ initAudio(); noise(0,0.4,0.35,800); tone(300,0,0.3,'sine',0.15,90); },
+  poof(){ initAudio(); noise(0,0.25,0.25,2500); tone(500,0,0.25,'sine',0.12,1200); },
+  plane(){ initAudio(); tone(200,0,0.7,'sawtooth',0.1,260); tone(204,0,0.7,'sawtooth',0.08,266); },
+  baa(){ initAudio(); tone(520,0,0.13,'sawtooth',0.13,360); tone(330,0.11,0.16,'sawtooth',0.12,250); },
+  victory(){ initAudio(); [523,659,784,1047].forEach((f,i)=>tone(f,i*0.13,0.2,'square',0.2)); },
+  hallelujah(){ initAudio(); [392,494,587,784].forEach((f,i)=>{tone(f,0,1.1,'sine',0.12);}); [523,659,784].forEach((f,i)=>tone(f,i*0.18,0.5,'triangle',0.1)); },
+};
+
+//==================================================================
+// TERRAIN
+//==================================================================
+function genTerrain(){
+  mask.fill(0);
+  const surf=new Float32Array(WORLD_W);
+  const base=WORLD_H*0.52;
+  const layers=[];
+  for(let i=0;i<5;i++){
+    layers.push({ amp:(WORLD_H*0.04)*(1+Math.random()*2)/(i*0.6+1),
+                  freq:(0.0015+Math.random()*0.004)*(i+1),
+                  ph:Math.random()*Math.PI*2 });
+  }
+  for(let x=0;x<WORLD_W;x++){
+    let y=base;
+    for(const l of layers) y+=l.amp*Math.sin(l.freq*x+l.ph);
+    // occasional plateaus / valleys
+    y+=Math.sin(x*0.0008+1.7)*60;
+    surf[x]=Math.max(WORLD_H*0.18, Math.min(WORLD_H*0.86, y));
+  }
+  // smooth
+  for(let pass=0;pass<2;pass++){
+    for(let x=1;x<WORLD_W-1;x++) surf[x]=(surf[x-1]+surf[x]*2+surf[x+1])/4;
+  }
+  for(let x=0;x<WORLD_W;x++){
+    const sy=surf[x]|0;
+    for(let y=sy;y<WORLD_H;y++) mask[y*WORLD_W+x]=1;
+  }
+  drawTerrainTexture(surf);
+}
+function drawTerrainTexture(surf){
+  tctx.clearRect(0,0,WORLD_W,WORLD_H);
+  // dirt body
+  tctx.beginPath();
+  tctx.moveTo(0,WORLD_H);
+  for(let x=0;x<WORLD_W;x++) tctx.lineTo(x,surf[x]);
+  tctx.lineTo(WORLD_W,WORLD_H); tctx.closePath();
+  const grd=tctx.createLinearGradient(0,WORLD_H*0.3,0,WORLD_H);
+  grd.addColorStop(0,'#a9712f'); grd.addColorStop(0.5,'#8a5a22'); grd.addColorStop(1,'#5e3c14');
+  tctx.fillStyle=grd; tctx.fill();
+  // dirt speckles
+  tctx.save(); tctx.clip();
+  for(let i=0;i<2600;i++){
+    const x=Math.random()*WORLD_W, y=surf[x|0]+10+Math.random()*(WORLD_H-surf[x|0]);
+    tctx.fillStyle='rgba(0,0,0,'+(0.04+Math.random()*0.08)+')';
+    tctx.fillRect(x,y,2+Math.random()*3,2+Math.random()*3);
+  }
+  // rock layer hints
+  for(let i=0;i<200;i++){
+    const x=Math.random()*WORLD_W, y=surf[x|0]+120+Math.random()*(WORLD_H-surf[x|0]-120);
+    if(y<WORLD_H){ tctx.fillStyle='rgba(80,60,40,0.4)'; tctx.beginPath(); tctx.ellipse(x,y,6+Math.random()*10,4+Math.random()*6,0,0,7); tctx.fill(); }
+  }
+  tctx.restore();
+  // grass cap
+  tctx.beginPath();
+  tctx.moveTo(0,surf[0]);
+  for(let x=1;x<WORLD_W;x++) tctx.lineTo(x,surf[x]);
+  tctx.lineWidth=14; tctx.strokeStyle='#4fae3a'; tctx.lineJoin='round'; tctx.stroke();
+  tctx.lineWidth=6; tctx.strokeStyle='#6fd44e'; tctx.stroke();
+  // grass blades
+  for(let x=0;x<WORLD_W;x+=7){
+    const y=surf[x|0];
+    tctx.strokeStyle='#73d84f'; tctx.lineWidth=2; tctx.beginPath();
+    tctx.moveTo(x,y-2); tctx.lineTo(x+(Math.random()*4-2),y-7-Math.random()*4); tctx.stroke();
+  }
+  // scenery: baked into the terrain bitmap so explosions chew through it too
+  drawScenery(surf);
+}
+// cartoon props scattered along the surface to break up the landscape (Worms-style)
+function drawScenery(surf){
+  const sy=(x)=>surf[Math.max(0,Math.min(WORLD_W-1,x|0))];
+  const count = Math.floor(WORLD_W/120);
+  for(let i=0;i<count;i++){
+    const x = 60 + Math.random()*(WORLD_W-120);
+    const y = sy(x);
+    const r = Math.random();
+    if(r<0.26) drawTree(x,y);
+    else if(r<0.5) drawBush(x,y);
+    else if(r<0.66) drawRock(x,y);
+    else if(r<0.8) drawFlowerPatch(x,y);
+    else if(r<0.92) drawMushroom(x,y);
+    else drawSign(x,y);
+  }
+}
+function drawTree(x,y){
+  const h=22+Math.random()*22, cw=16+Math.random()*10;
+  tctx.fillStyle='#6b4423'; tctx.fillRect(x-3, y-h*0.5, 6, h*0.5+2);
+  const greens=['#3f9b3f','#4fb24f','#358a35'];
+  for(let i=0;i<3;i++){ tctx.fillStyle=greens[i%3]; tctx.beginPath();
+    tctx.arc(x+(Math.random()*8-4), y-h*0.5-cw*0.4+(Math.random()*6-3), cw*(0.7+Math.random()*0.4),0,6.2832); tctx.fill(); }
+}
+function drawBush(x,y){
+  const greens=['#3d9440','#48a94b','#2f7d34'];
+  for(let i=0;i<3;i++){ tctx.fillStyle=greens[i%3]; tctx.beginPath();
+    tctx.arc(x+(i-1)*9, y-6+(Math.random()*3), 9+Math.random()*4,0,6.2832); tctx.fill(); }
+}
+function drawRock(x,y){
+  tctx.fillStyle='#8d8f93'; tctx.strokeStyle='#6a6c70'; tctx.lineWidth=2;
+  tctx.beginPath(); tctx.moveTo(x-12,y); tctx.lineTo(x-7,y-12); tctx.lineTo(x+3,y-15); tctx.lineTo(x+12,y-6); tctx.lineTo(x+11,y); tctx.closePath();
+  tctx.fill(); tctx.stroke();
+  tctx.fillStyle='rgba(255,255,255,0.18)'; tctx.beginPath(); tctx.moveTo(x-3,y-13); tctx.lineTo(x+3,y-15); tctx.lineTo(x+1,y-8); tctx.closePath(); tctx.fill();
+}
+function drawFlowerPatch(x,y){
+  const cols=['#ff5d8f','#ffd23f','#ff8c42','#c77dff','#fff'];
+  for(let i=0;i<4;i++){ const fx=x+(i-1.5)*7, fy=y-5-Math.random()*5;
+    tctx.strokeStyle='#3a8a3a'; tctx.lineWidth=1.5; tctx.beginPath(); tctx.moveTo(fx,y); tctx.lineTo(fx,fy+3); tctx.stroke();
+    tctx.fillStyle=cols[(Math.random()*cols.length)|0]; tctx.beginPath(); tctx.arc(fx,fy,2.6,0,6.2832); tctx.fill();
+    tctx.fillStyle='#ffd23f'; tctx.beginPath(); tctx.arc(fx,fy,1,0,6.2832); tctx.fill(); }
+}
+function drawMushroom(x,y){
+  tctx.fillStyle='#f6efe2'; tctx.fillRect(x-2,y-9,4,9);
+  tctx.fillStyle='#e0473e'; tctx.beginPath(); tctx.arc(x,y-9,7,Math.PI,0); tctx.fill();
+  tctx.fillStyle='#fff'; tctx.beginPath(); tctx.arc(x-2,y-10,1.3,0,6.2832); tctx.arc(x+3,y-8,1,0,6.2832); tctx.fill();
+}
+function drawSign(x,y){
+  tctx.fillStyle='#9c6b3f'; tctx.fillRect(x-2,y-22,4,22);
+  tctx.fillStyle='#c79a5b'; tctx.strokeStyle='#7c5128'; tctx.lineWidth=2;
+  roundRectT(x-14,y-26,28,12,3); tctx.fill(); tctx.stroke();
+  tctx.fillStyle='#5b3a16'; tctx.fillRect(x-9,y-22,18,2); tctx.fillRect(x-9,y-19,12,2);
+}
+function roundRectT(x,y,w,h,r){ tctx.beginPath(); tctx.moveTo(x+r,y); tctx.arcTo(x+w,y,x+w,y+h,r); tctx.arcTo(x+w,y+h,x,y+h,r); tctx.arcTo(x,y+h,x,y,r); tctx.arcTo(x,y,x+w,y,r); tctx.closePath(); }
+function inB(x,y){ return x>=0&&x<WORLD_W&&y>=0&&y<WORLD_H; }
+function solid(x,y){ x=x|0; y=y|0; if(x<0||x>=WORLD_W||y<0||y>=WORLD_H) return false; return mask[y*WORLD_W+x]===1; }
+function bodyHits(cx,cy){
+  cx=cx|0; cy=cy|0;
+  if(solid(cx,cy)) return true;
+  for(let a=0;a<8;a++){ const ang=a/8*6.2832; if(solid(cx+Math.cos(ang)*(R-1), cy+Math.sin(ang)*(R-1))) return true; }
+  return false;
+}
+function feetGround(cx,cy){
+  cx=cx|0; cy=cy|0;
+  return solid(cx,cy+R+1)||solid(cx-R*0.6,cy+R+1)||solid(cx+R*0.6,cy+R+1);
+}
+function drawCrater(cx,cy,r){
+  cx=cx|0; cy=cy|0; r=r|0;
+  const x0=Math.max(0,cx-r), x1=Math.min(WORLD_W-1,cx+r);
+  const y0=Math.max(0,cy-r), y1=Math.min(WORLD_H-1,cy+r);
+  const r2=r*r;
+  for(let y=y0;y<=y1;y++){ const dy=y-cy; for(let x=x0;x<=x1;x++){ const dx=x-cx; if(dx*dx+dy*dy<=r2) mask[y*WORLD_W+x]=0; } }
+  // erase visual
+  tctx.globalCompositeOperation='destination-out';
+  tctx.beginPath(); tctx.arc(cx,cy,r,0,6.2832); tctx.fill();
+  // burnt rim only where terrain remains
+  tctx.globalCompositeOperation='source-atop';
+  tctx.beginPath(); tctx.arc(cx,cy,r+5,0,6.2832); tctx.lineWidth=8; tctx.strokeStyle='rgba(40,26,12,0.55)'; tctx.stroke();
+  tctx.beginPath(); tctx.arc(cx,cy,r+9,0,6.2832); tctx.lineWidth=4; tctx.strokeStyle='rgba(60,40,20,0.35)'; tctx.stroke();
+  tctx.globalCompositeOperation='source-over';
+}
+
+//==================================================================
+// SETUP / MATCH
+//==================================================================
+let cfgTeams=2, cfgWorms=3;
+function buildTeams(){
+  teams=[]; worms=[];
+  const names=WORM_NAMES.slice().sort(()=>Math.random()-0.5);
+  let ni=0;
+  // find spawn columns spread across world
+  const spots=[];
+  const margin=160;
+  const total=cfgTeams*cfgWorms;
+  for(let i=0;i<total;i++){ spots.push(margin + (WORLD_W-2*margin)*(i+0.5)/total + (Math.random()*120-60)); }
+  spots.sort(()=>Math.random()-0.5);
+  let si=0;
+  for(let t=0;t<cfgTeams;t++){
+    const def=TEAM_DEFS[t];
+    const team={name:def.name,color:def.color,dark:def.dark,voice:def.voice,worms:[],ptr:0};
+    for(let w=0;w<cfgWorms;w++){
+      const x=spots[si++];
+      const y=surfaceY(x)-R-1;
+      const worm={team:t,name:names[ni++%names.length],x:x,y:y,vx:0,vy:0,facing:Math.random()<0.5?-1:1,
+                  health:100,maxhp:100,alive:true,onGround:false,airborne:true,aim:0.7,
+                  seed:Math.floor(Math.random()*1000), blinkT:60+Math.floor(Math.random()*180)};
+      team.worms.push(worm); worms.push(worm);
+    }
+    // ammo per team (copy)
+    team.ammo={}; WEAPONS.forEach(w=> team.ammo[w.id]= (w.ammo===Infinity? Infinity : w.ammo));
+    teams.push(team);
+  }
+  active=0;
+}
+function surfaceY(x){
+  x=Math.max(0,Math.min(WORLD_W-1,x|0));
+  for(let y=0;y<WORLD_H;y++) if(mask[y*WORLD_W+x]===1) return y;
+  return WORLD_H-1;
+}
+function aliveTeams(){ return teams.filter(t=>t.worms.some(w=>w.alive)); }
+function curTeam(){ return teams[active]; }
+function curWorm(){ const t=teams[active]; return t.worms[t.ptr]; }
+
+function startMatch(){
+  initAudio();
+  genTerrain();
+  buildTeams();
+  initClouds();
+  wind=rndWind();
+  curWeapon=0;
+  document.getElementById('start').style.display='none';
+  document.getElementById('win').style.display='none';
+  document.getElementById('muteBtn').style.display='block';
+  buildHUD();
+  // advance ptr each team to first alive
+  teams.forEach(t=>{ t.ptr=t.worms.findIndex(w=>w.alive); if(t.ptr<0)t.ptr=0; });
+  beginPassTo(active);
+}
+function rndWind(){ return (Math.random()*2-1)*Math.min(1,0.4+Math.random()); }
+
+//==================================================================
+// TURN FLOW
+//==================================================================
+function beginPassTo(teamIdx){
+  phase='PASS';
+  charging=false; power=0; firedThisTurn=false; target=null;
+  const t=teams[teamIdx];
+  const w=t.worms[t.ptr];
+  document.getElementById('passlabel').textContent=t.name;
+  document.getElementById('passdot').style.background=t.color;
+  document.getElementById('passworm').textContent='Up next: '+(w?w.name:'');
+  document.getElementById('pass').style.display='flex';
+  focusCam(w?w.x:WORLD_W/2, w?w.y:WORLD_H*0.5, true);
+}
+function startTurn(){
+  document.getElementById('pass').style.display='none';
+  phase='AIM';
+  turnTimer=TURN_TIME; retreatTimer=RETREAT_TIME; firedThisTurn=false;
+  aftermathTimer=0; wasProj=false; resolveElapsed=0; movedThisTurn=false;
+  curWeapon=0;          // always default to the bazooka each turn
+  wind=rndWind();
+  const w=curWorm();
+  cam.userPan=false;
+  if(w){ focusCam(w.x,w.y,false); w.aim = w.aim||0.7; say(curTeam().voice, 2, true); }
+  updateWeaponLabel();
+}
+function hasAmmo(idx){ const w=WEAPONS[idx]; const a=curTeam().ammo[w.id]; return a===Infinity||a>0; }
+function useAmmo(idx){ const w=WEAPONS[idx]; if(curTeam().ammo[w.id]!==Infinity) curTeam().ammo[w.id]--; }
+
+function endTurn(){
+  if(phase==='OVER') return;
+  // check deaths already handled; advance
+  if(aliveTeams().length<=1){ winGame(); return; }
+  // next team with alive worm
+  let next=active;
+  for(let i=0;i<teams.length;i++){
+    next=(next+1)%teams.length;
+    if(teams[next].worms.some(w=>w.alive)) break;
+  }
+  active=next;
+  // advance that team's worm pointer to next alive
+  const t=teams[active];
+  let p=t.ptr;
+  for(let i=0;i<t.worms.length;i++){ p=(p+1)%t.worms.length; if(t.worms[p].alive) break; }
+  t.ptr=p;
+  beginPassTo(active);
+}
+function winGame(){
+  phase='OVER';
+  const alive=aliveTeams();
+  const win=document.getElementById('win');
+  if(alive.length===1){
+    document.getElementById('winTitle').textContent='🏆 '+alive[0].name+' win!';
+    document.getElementById('winSub').textContent='The last worms standing.';
+    SFX.victory(); say(alive[0].voice,4,true);
+  } else {
+    document.getElementById('winTitle').textContent='💥 Draw!';
+    document.getElementById('winSub').textContent='Everyone got wiggled.';
+  }
+  win.style.display='flex';
+  document.getElementById('muteBtn').style.display='none';
+}
+
+//==================================================================
+// FIRING
+//==================================================================
+function aimVec(w){ return { x:Math.cos(w.aim)*w.facing, y:-Math.sin(w.aim) }; }
+
+function tryFire(){
+  if(phase!=='AIM'||firedThisTurn) return;
+  const w=curWorm(); if(!w||!w.alive) return;
+  const wp=WEAPONS[curWeapon];
+  if(!hasAmmo(curWeapon)) return;
+
+  if(wp.mode==='skip'){ firedThisTurn=true; retreatTimer=0; phase='RETREAT'; return; }
+  if(wp.mode==='charge'){
+    // power launch
+    const v=aimVec(w); const speed=8+power*15;
+    const px=w.x+v.x*(R+12), py=w.y+v.y*(R+12);
+    spawnProj(wp, px, py, v.x*speed, v.y*speed, w);
+    SFX.fire(); say(curTeam().voice,2,true);
+    afterFire(wp);
+  } else if(wp.mode==='instant'){ // shotgun
+    fireShotgun(w);
+    afterFire(wp);
+  } else if(wp.mode==='place'){ // dynamite
+    spawnProj(wp, w.x, w.y-2, 0, 0, w);
+    SFX.select();
+    afterFire(wp);
+  } else if(wp.mode==='target'){
+    // handled by canvas tap (target). pressing fire shows hint only.
+    flashInfo('Tap the map to target '+wp.name);
+  }
+}
+function afterFire(wp){
+  useAmmo(curWeapon);
+  firedThisTurn=true;
+  retreatTimer=RETREAT_TIME;
+  phase='RETREAT';
+  cam.userPan=false;   // snap camera back to follow the action
+  updateHUD();
+  updateWeaponLabel();
+}
+function executeTarget(wx,wy){
+  const wp=WEAPONS[curWeapon];
+  if(phase!=='AIM'||firedThisTurn) return false;
+  if(wp.mode!=='target'||!hasAmmo(curWeapon)) return false;
+  const w=curWorm();
+  if(wp.id==='teleport'){
+    // teleport worm to nearest non-solid spot above target
+    let ty=wy;
+    while(ty>10 && bodyHits(wx,ty)) ty-=2;
+    if(bodyHits(wx,ty)) return false;
+    SFX.poof(); spawnPoof(w.x,w.y);
+    w.x=wx; w.y=ty; w.vx=0; w.vy=0; w.onGround=false; w.airborne=true;
+    spawnPoof(wx,ty);
+    useAmmo(curWeapon);
+    // teleport doesn't end the turn, but consumes itself; switch back to bazooka
+    if(!hasAmmo(curWeapon)) curWeapon=0;
+    focusCam(w.x,w.y,false);
+    updateHUD(); updateWeaponLabel();
+    flashInfo('Teleported!');
+    return true;
+  } else if(wp.id==='airstrike'){
+    SFX.plane(); say(curTeam().voice,2,false); flashInfo('Incoming! ✈️');
+    const dir = wx<w.x?1:(-1); // come from the side
+    for(let i=0;i<5;i++){
+      const bx=wx+(i-2)*34;
+      const p={x:bx, y:-30-i*18, vx:dir*1.2, vy:3, type:'airbomb', wp:wp, owner:w,
+               r:wp.radius, dmg:wp.dmg, bounce:false, fuse:null, wind:false, guard:0, trail:'smoke'};
+      projectiles.push(p);
+    }
+    afterFire(wp);
+    return true;
+  } else if(wp.id==='supersheep'){
+    // a single Super Sheep parachutes in, then hops toward the nearest enemy
+    SFX.plane(); SFX.baa(); say(curTeam().voice,2,true); flashInfo('Super Sheep, awaaay! 🐏');
+    const dir = nearestEnemyDir(wx, w);
+    projectiles.push({x:wx, y:-46, vx:0, vy:2.6, type:'sheep', wp:wp, owner:w,
+      r:wp.radius, dmg:wp.dmg, bounce:true, fuse:360, wind:false, guard:0, trail:'smoke',
+      sheep:true, dir:dir, hopT:18, chute:true});
+    afterFire(wp);
+    return true;
+  }
+  return false;
+}
+function nearestEnemyDir(x, owner){
+  let best=null, bd=1e9;
+  for(const o of worms){ if(o.alive && o.team!==owner.team){ const d=Math.abs(o.x-x); if(d<bd){bd=d;best=o;} } }
+  if(!best) return owner.facing;
+  return best.x<x ? -1 : 1;
+}
+function spawnProj(wp, x,y,vx,vy, owner){
+  projectiles.push({
+    x:x,y:y,vx:vx,vy:vy, type:wp.sheep?'sheep':'bomb', wp:wp, owner:owner,
+    r:wp.radius, dmg:wp.dmg, bounce:!!wp.bounce, fuse:wp.fuse||null,
+    wind:!!wp.wind, guard:4, spin:0, trail:'smoke', holy:!!wp.holy, spawn:wp.spawn||null,
+    sheep:!!wp.sheep, dir:(vx<0?-1:1), hopT:28
+  });
+}
+function fireShotgun(w){
+  const v=aimVec(w);
+  for(let s=0;s<2;s++){
+    // slight spread
+    const ang=Math.atan2(v.y,v.x)+(s===0?0:(Math.random()*0.05-0.025));
+    const dx=Math.cos(ang), dy=Math.sin(ang);
+    let hx=w.x+dx*(R+4), hy=w.y+dy*(R+4);
+    let hit=null;
+    for(let d=0; d<700; d+=2){
+      hx+=dx*2; hy+=dy*2;
+      // worm hit?
+      for(const o of worms){ if(o.alive && o!==w){ if((o.x-hx)**2+(o.y-hy)**2 < (R+2)**2){ hit={x:hx,y:hy,worm:o}; break; } } }
+      if(hit) break;
+      if(solid(hx,hy)){ hit={x:hx,y:hy}; break; }
+      if(hx<0||hx>WORLD_W||hy>WORLD_H) break;
+    }
+    SFX.shot();
+    spawnMuzzle(w.x+dx*(R+6), w.y+dy*(R+6), dx,dy);
+    if(hit){
+      drawCrater(hit.x,hit.y,WEAPONS[5].radius);
+      for(let i=0;i<10;i++) particles.push(mkPart(hit.x,hit.y, '#caa', 30));
+      explosion(hit.x,hit.y, 22, 26, w, false);
+    }
+  }
+  shakeIt(5);
+}
+
+//==================================================================
+// EXPLOSIONS
+//==================================================================
+function explosion(x,y,r,dmg,owner,bigFx){
+  drawCrater(x,y,r);
+  if(bigFx!==false){ SFX.explode(); shakeIt(Math.min(20, r*0.4)); }
+  // particles
+  const n=Math.min(60, r);
+  for(let i=0;i<n;i++) particles.push(mkPart(x,y, i%3?'#ffb142':'#ff6b3d', 40+Math.random()*20));
+  particles.push({x:x,y:y,vx:0,vy:0,life:24,max:24,kind:'flash',r:r});
+  for(let i=0;i<r/3;i++) particles.push({x:x+(Math.random()*2-1)*r*0.4, y:y, vx:(Math.random()*2-1)*2, vy:-1-Math.random()*2, life:50, max:50, kind:'smoke', r:6+Math.random()*8});
+  // damage worms. The blast (damage) radius is larger than the crater (land
+  // damage), so a near-miss still chips health with a steep falloff.
+  const blastReach = r*1.55 + R;
+  for(const o of worms){
+    if(!o.alive) continue;
+    const d=Math.hypot(o.x-x,o.y-y);
+    if(d<blastReach){
+      let f=1-d/blastReach;
+      f=f*f*0.55 + f*0.45;            // ease so the outer ring does modest chip damage
+      const dam=Math.max(1,Math.round(dmg*f));
+      const ang=Math.atan2(o.y-y, o.x-x) || -1.57;
+      const force=(r*0.13)*(0.6+f);
+      o.vx+=Math.cos(ang)*force; o.vy+=Math.sin(ang)*force-2.0;
+      o.onGround=false; o.airborne=true;
+      hurt(o, dam, 'blast');
+    }
+  }
+}
+function hurt(w,amt,cause){
+  if(!w.alive||amt<=0) return;
+  w.health-=amt;
+  floaters.push({x:w.x,y:w.y-R-6, vy:-0.6, life:50, max:50, txt:'-'+amt, col:'#ff5050'});
+  say(teams[w.team].voice, 1, false);
+  if(w.health<=0){ w.health=0; killWorm(w,cause); }
+  updateHUD();
+}
+function killWorm(w,cause){
+  w.alive=false;
+  if(cause==='drown'){ SFX.splash(); for(let i=0;i<14;i++) particles.push({x:w.x,y:WORLD_H-4,vx:(Math.random()*2-1)*3,vy:-2-Math.random()*4,life:40,max:40,kind:'splash',r:4}); }
+  else { say(teams[w.team].voice,3,false); explosion(w.x,w.y,30,0,w,true); }
+}
+
+//==================================================================
+// PARTICLES / FX
+//==================================================================
+function mkPart(x,y,col,life){ const a=Math.random()*6.2832, s=1+Math.random()*5; return {x:x,y:y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:life,max:life,kind:'spark',col:col,r:2+Math.random()*3}; }
+function spawnPoof(x,y){ for(let i=0;i<16;i++) particles.push({x:x,y:y,vx:(Math.random()*2-1)*3,vy:(Math.random()*2-1)*3,life:30,max:30,kind:'smoke',r:5+Math.random()*6}); }
+function spawnMuzzle(x,y,dx,dy){ for(let i=0;i<6;i++) particles.push({x:x,y:y,vx:dx*3+Math.random()*2-1,vy:dy*3+Math.random()*2-1,life:14,max:14,kind:'spark',col:'#ffd',r:2+Math.random()*2}); }
+function shakeIt(a){ shake=Math.max(shake,a); shakeT=Math.max(shakeT,14); }
+
+//==================================================================
+// PHYSICS - WORMS
+//==================================================================
+function physWorm(w){
+  if(!w.alive) return;
+  // horizontal velocity (knockback / flight)
+  if(Math.abs(w.vx)>0.05){
+    const sx=Math.sign(w.vx);
+    let n=Math.min(40,Math.ceil(Math.abs(w.vx)));
+    for(let i=0;i<n;i++){
+      if(bodyHits(w.x+sx, w.y)){ w.vx*=-0.35; break; }
+      w.x+=sx;
+    }
+  }
+  // gravity
+  w.vy+=GRAV; if(w.vy>MAXFALL) w.vy=MAXFALL;
+  const sy=Math.sign(w.vy)||1;
+  let steps=Math.min(40,Math.ceil(Math.abs(w.vy)));
+  let blockedDown=false;
+  for(let i=0;i<steps;i++){
+    if(bodyHits(w.x, w.y+sy)){
+      if(sy>0){
+        if(w.airborne && w.vy>FALL_DMG_SPEED){ hurt(w, Math.round((w.vy-FALL_DMG_SPEED)*2.6),'fall'); }
+        blockedDown=true;
+      }
+      w.vy=0;
+      break;
+    }
+    w.y+=sy;
+  }
+  // Ground state. blockedDown handles worms wedged against terrain whose feet
+  // sample misses solid ground (otherwise they'd read as permanently airborne
+  // and the turn-end check could never fire -> the "stall after a few rounds").
+  if(feetGround(w.x,w.y) || blockedDown){ w.onGround=true; w.airborne=false; w.vy=0; if(Math.abs(w.vx)<0.4)w.vx=0; else w.vx*=0.7; }
+  else { w.onGround=false; w.airborne=true; }
+  if(w.y>WORLD_H+30 && w.alive){ killWorm(w,'drown'); }
+}
+function walkWorm(w,dir){
+  w.facing=dir;
+  if(!w.onGround) return;
+  const startX=w.x;
+  // sub-pixel accumulator so walk speed is tunable and frame-rate independent
+  w.walkAcc=(w.walkAcc||0)+WALK_SPEED;
+  while(w.walkAcc>=1){
+    w.walkAcc-=1;
+    const nx=w.x+dir;
+    if(nx<R||nx>WORLD_W-R){ w.walkAcc=0; return; }
+    let placed=false;
+    for(let up=0;up<=CLIMB;up++){
+      if(!bodyHits(nx, w.y-up)){
+        let ny=w.y-up;
+        // settle downhill
+        let drop=0;
+        while(drop<=CLIMB && !feetGround(nx,ny) && !bodyHits(nx,ny+1)){ ny++; drop++; }
+        w.x=nx; w.y=ny; placed=true;
+        if(!feetGround(nx,ny)){ w.onGround=false; w.airborne=true; }
+        break;
+      }
+    }
+    if(!placed){ w.walkAcc=0; break; }
+  }
+  if(w.x!==startX && w===curWorm()) movedThisTurn=true;
+  w.walking=frame;
+}
+function jumpWorm(w){
+  if(!w.onGround) return;
+  w.vy=JUMP_VY; w.vx=w.facing*JUMP_VX; w.onGround=false; w.airborne=true;
+  if(w===curWorm()) movedThisTurn=true;
+  SFX.jump();
+}
+
+//==================================================================
+// PHYSICS - PROJECTILES
+//==================================================================
+function physProj(p){
+  if(p.guard>0) p.guard--;
+  // sheep hops along the ground toward p.dir, baa-ing as it goes
+  if(p.sheep){
+    const nearGround = solid(p.x,p.y+9)||solid(p.x,p.y+7)||solid(p.x+3*p.dir,p.y+9);
+    if(p.chute){ if(nearGround) p.chute=false; }   // parachute detaches on landing
+    if(nearGround && !p.chute){ p.hopT--; if(p.hopT<=0){ p.vy=-5.4; p.vx=p.dir*3.4; p.hopT=30; SFX.baa(); } }
+  }
+  p.vy+=GRAV*(p.type==='airbomb'?0.55:1);
+  if(p.chute && p.vy>1.6) p.vy=1.6;               // gentle parachute descent
+  if(p.wind) p.vx+=wind*0.045;
+  p.spin=(p.spin||0)+p.vx*0.05;
+  const dist=Math.hypot(p.vx,p.vy);
+  let steps=Math.max(1,Math.ceil(dist/2));
+  const dx=p.vx/steps, dy=p.vy/steps;
+  let exploded=false;
+  for(let i=0;i<steps;i++){
+    const nx=p.x+dx, ny=p.y+dy;
+    // worm contact (non-bounce weapons explode on touch; bounce ones ignore worms, just fuse)
+    if(p.guard<=0 && !p.bounce){
+      for(const o of worms){
+        if(o.alive && o!==p.owner && (o.x-nx)**2+(o.y-ny)**2 < (R+3)**2){ p.x=nx;p.y=ny; doExplode(p); exploded=true; break; }
+      }
+      if(exploded) break;
+    }
+    if(solid(nx,ny)){
+      if(p.bounce){
+        // reflect
+        let bx=solid(p.x+Math.sign(dx),p.y), by=solid(p.x,p.y+Math.sign(dy));
+        if(by||(!bx&&!by)) p.vy*=-0.5;
+        if(bx) p.vx*=-0.5;
+        p.vx*=0.8; p.vy*=0.8;
+        const sp=Math.hypot(p.vx,p.vy);
+        if(sp<0.6){ p.vx=0; p.vy=0; }   // rest quietly (placed dynamite / settled grenade)
+        else SFX.bounce();
+        break;
+      } else { p.x=nx; p.y=ny; doExplode(p); exploded=true; break; }
+    } else { p.x=nx; p.y=ny; }
+  }
+  if(exploded) return;
+  // sheep detonates if it reaches an enemy worm
+  if(p.sheep){
+    for(const o of worms){ if(o.alive && o!==p.owner && (o.x-p.x)**2+(o.y-p.y)**2<(R+9)**2){ doExplode(p); return; } }
+  }
+  // trail (sheep leave a sparse trail)
+  if(p.trail==='smoke' && frame%2===0 && !p.sheep) particles.push({x:p.x,y:p.y,vx:0,vy:0,life:22,max:22,kind:'smoke',r:3+Math.random()*3});
+  // fuse
+  if(p.fuse!=null){ p.fuse--; if(p.fuse<=0) doExplode(p); }
+  // off-world
+  if(p.x<-60||p.x>WORLD_W+60||p.y>WORLD_H+80){ p.dead=true; }
+}
+function doExplode(p){
+  p.dead=true;
+  if(p.holy) SFX.hallelujah();
+  explosion(p.x,p.y,p.r,p.dmg,p.owner,true);
+  if(p.spawn==='cluster'){
+    for(let i=0;i<6;i++){ const a=-Math.PI/2+(Math.random()-0.5)*2; const s=3+Math.random()*4;
+      projectiles.push({x:p.x,y:p.y-4,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,type:'frag',wp:p.wp,owner:p.owner,r:24,dmg:24,bounce:false,fuse:null,wind:false,guard:3,trail:'smoke'}); }
+  } else if(p.spawn==='banana'){
+    for(let i=0;i<5;i++){ const a=-Math.PI/2+(Math.random()-0.5)*2.2; const s=4+Math.random()*4;
+      projectiles.push({x:p.x,y:p.y-4,vx:Math.cos(a)*s,vy:Math.sin(a)*s-2,type:'nana',wp:p.wp,owner:p.owner,r:30,dmg:28,bounce:true,fuse:140,wind:false,guard:3,trail:'smoke'}); }
+  }
+}
+
+//==================================================================
+// CAMERA
+//==================================================================
+function camMaxX(){ return Math.max(0, WORLD_W - cssW/zoom); }
+function camMaxY(){ return Math.max(0, WORLD_H - cssH/zoom); }
+function focusCam(wx, wy, instant){
+  cam.tx = clamp(wx - (cssW/zoom)/2, 0, camMaxX());
+  cam.ty = clamp((wy||WORLD_H*0.5) - (cssH/zoom)*0.45, 0, camMaxY());
+  cam.userPan=false; cam.panT=0;
+  if(instant){ cam.x=cam.tx; cam.y=cam.ty; }
+}
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+function updateCamera(){
+  // follow target: active projectile, else worm
+  if(!cam.userPan){
+    let fx=null, fy=null;
+    if(projectiles.length){ const p=projectiles[projectiles.length-1]; fx=p.x; fy=p.y; }
+    else if(phase==='AIM'||phase==='RETREAT'){ const w=curWorm(); if(w){ fx=w.x; fy=w.y; } }
+    if(fx!=null){ cam.tx=clamp(fx-(cssW/zoom)/2,0,camMaxX()); cam.ty=clamp(fy-(cssH/zoom)*0.45,0,camMaxY()); }
+    cam.x += (cam.tx-cam.x)*0.12;
+    cam.y += (cam.ty-cam.y)*0.12;
+  } else {
+    cam.panT--; if(cam.panT<=0) cam.userPan=false;
+  }
+  cam.x=clamp(cam.x,0,camMaxX());
+  cam.y=clamp(cam.y,0,camMaxY());
+}
+
+//==================================================================
+// INPUT
+//==================================================================
+const keys={left:false,right:false,up:false,down:false};
+function bindHold(id, on, off){
+  const el=document.getElementById(id);
+  const start=e=>{ e.preventDefault(); initAudio(); on(); };
+  const end=e=>{ e.preventDefault(); off&&off(); };
+  el.addEventListener('touchstart',start,{passive:false});
+  el.addEventListener('touchend',end,{passive:false});
+  el.addEventListener('touchcancel',end,{passive:false});
+  el.addEventListener('mousedown',start);
+  window.addEventListener('mouseup',end);
+}
+bindHold('bLeft', ()=>keys.left=true, ()=>keys.left=false);
+bindHold('bRight',()=>keys.right=true,()=>keys.right=false);
+bindHold('bUp',   ()=>keys.up=true,   ()=>keys.up=false);
+bindHold('bDown', ()=>keys.down=true, ()=>keys.down=false);
+
+document.getElementById('bJump').addEventListener('touchstart',e=>{e.preventDefault();initAudio(); if(canControl()) jumpWorm(curWorm());},{passive:false});
+document.getElementById('bJump').addEventListener('mousedown',e=>{e.preventDefault();initAudio(); if(canControl()) jumpWorm(curWorm());});
+
+// SWAP worm: cycle to the next living team-mate to take the shot (before firing)
+function switchWorm(){
+  if(phase!=='AIM'||firedThisTurn) return;
+  if(movedThisTurn){ flashInfo("Can't swap after moving!"); SFX.smallpop(); return; }
+  const t=curTeam();
+  let p=t.ptr;
+  for(let i=0;i<t.worms.length;i++){ p=(p+1)%t.worms.length; if(t.worms[p].alive) break; }
+  if(p!==t.ptr){ t.ptr=p; const w=curWorm(); if(w&&!w.aim) w.aim=0.7; SFX.select(); focusCam(w.x,w.y,false); say(curTeam().voice,1,true); }
+}
+document.getElementById('bSwitch').addEventListener('touchstart',e=>{e.preventDefault();initAudio(); switchWorm();},{passive:false});
+document.getElementById('bSwitch').addEventListener('mousedown',e=>{e.preventDefault();initAudio(); switchWorm();});
+
+// FIRE button: charge weapons hold; others fire on press
+function fireDown(e){ e.preventDefault(); initAudio();
+  if(phase!=='AIM'||firedThisTurn) return;
+  const wp=WEAPONS[curWeapon];
+  if(wp.mode==='charge'){ charging=true; power=0; document.getElementById('powerfill').style.width='0%'; document.getElementById('powerwrap').style.display='block'; }
+  else { tryFire(); }
+}
+function fireUp(e){ if(e) e.preventDefault();
+  if(charging){ charging=false; document.getElementById('powerwrap').style.display='none'; tryFire(); power=0; }
+}
+const fb=document.getElementById('bFire');
+fb.addEventListener('touchstart',fireDown,{passive:false});
+fb.addEventListener('touchend',fireUp,{passive:false});
+fb.addEventListener('touchcancel',fireUp,{passive:false});
+fb.addEventListener('mousedown',fireDown);
+window.addEventListener('mouseup',fireUp);
+
+// weapon menu
+document.getElementById('bWeap').addEventListener('click',()=>{ initAudio(); if(phase==='AIM'&&!firedThisTurn) openWeapons(); });
+document.getElementById('weapclose').addEventListener('click',closeWeapons);
+
+// canvas: pan + target tap
+let ptr={down:false,x0:0,y0:0,lx:0,ly:0,moved:false,t0:0};
+function canvasDown(x,y){ ptr.down=true; ptr.x0=x;ptr.y0=y;ptr.lx=x;ptr.ly=y;ptr.moved=false; ptr.t0=frame; }
+function canvasMove(x,y){ if(!ptr.down) return; const dx=x-ptr.lx, dy=y-ptr.ly; if(Math.abs(x-ptr.x0)>8||Math.abs(y-ptr.y0)>8) ptr.moved=true;
+  if(ptr.moved){ cam.userPan=true; cam.panT=120; cam.x=clamp(cam.x-dx/zoom,0,camMaxX()); cam.y=clamp(cam.y-dy/zoom,0,camMaxY()); }
+  ptr.lx=x; ptr.ly=y;
+}
+function canvasUp(x,y){
+  if(!ptr.down) return; ptr.down=false;
+  if(!ptr.moved){
+    // tap -> target weapon execute, else recenter
+    const wx=cam.x + x/zoom, wy=cam.y + y/zoom;
+    const wp=WEAPONS[curWeapon];
+    if(phase==='AIM'&&!firedThisTurn&&wp.mode==='target'){ executeTarget(wx,wy); }
+    else { cam.userPan=false; } // tap empty = resume follow
+  }
+}
+canvas.addEventListener('touchstart',e=>{ initAudio(); const t=e.changedTouches[0]; canvasDown(t.clientX,t.clientY); },{passive:false});
+canvas.addEventListener('touchmove',e=>{ e.preventDefault(); const t=e.changedTouches[0]; canvasMove(t.clientX,t.clientY); },{passive:false});
+canvas.addEventListener('touchend',e=>{ const t=e.changedTouches[0]; canvasUp(t.clientX,t.clientY); },{passive:false});
+canvas.addEventListener('mousedown',e=>{ initAudio(); canvasDown(e.clientX,e.clientY); });
+canvas.addEventListener('mousemove',e=>{ if(ptr.down) canvasMove(e.clientX,e.clientY); });
+canvas.addEventListener('mouseup',e=>{ canvasUp(e.clientX,e.clientY); });
+
+// keyboard (desktop testing)
+window.addEventListener('keydown',e=>{ initAudio();
+  if(e.key==='ArrowLeft')keys.left=true; else if(e.key==='ArrowRight')keys.right=true;
+  else if(e.key==='ArrowUp')keys.up=true; else if(e.key==='ArrowDown')keys.down=true;
+  else if(e.key==='Enter'&&canControl()) jumpWorm(curWorm());
+  else if(e.key===' '){ if(!charging) fireDown(e); }
+  else if(e.key==='Tab'){ e.preventDefault(); if(phase==='AIM'&&!firedThisTurn) openWeapons(); }
+});
+window.addEventListener('keyup',e=>{
+  if(e.key==='ArrowLeft')keys.left=false; else if(e.key==='ArrowRight')keys.right=false;
+  else if(e.key==='ArrowUp')keys.up=false; else if(e.key==='ArrowDown')keys.down=false;
+  else if(e.key===' ') fireUp(e);
+});
+
+document.getElementById('muteBtn').addEventListener('click',()=>{ muted=!muted; document.getElementById('muteBtn').textContent=muted?'🔇':'🔊'; if(!muted) initAudio(); });
+
+function canControl(){ return (phase==='AIM'||phase==='RETREAT') && curWorm() && curWorm().alive; }
+
+//==================================================================
+// WEAPON MENU UI
+//==================================================================
+function openWeapons(){
+  const grid=document.getElementById('weapgrid'); grid.innerHTML='';
+  WEAPONS.forEach((w,i)=>{
+    const a=curTeam().ammo[w.id];
+    const cell=document.createElement('div');
+    cell.className='wcell'+(a!==Infinity&&a<=0?' disabled':'');
+    cell.innerHTML='<div class="ico">'+w.icon+'</div><div class="wn">'+w.name+'</div><div class="am">'+(a===Infinity?'∞':a)+'</div>';
+    cell.addEventListener('click',()=>{ if(a===Infinity||a>0){ curWeapon=i; SFX.select(); closeWeapons(); updateWeaponLabel(); } });
+    grid.appendChild(cell);
+  });
+  document.getElementById('weapmenu').style.display='flex';
+}
+function closeWeapons(){ document.getElementById('weapmenu').style.display='none'; }
+function updateWeaponLabel(){
+  const w=WEAPONS[curWeapon]; const a=curTeam().ammo[w.id];
+  document.getElementById('weaponlabel').innerHTML=w.icon+' '+w.name+' <span style="color:#ffdc00">'+(a===Infinity?'∞':a)+'</span>';
+}
+
+//==================================================================
+// HUD
+//==================================================================
+function buildHUD(){
+  const c=document.getElementById('teambars'); c.innerHTML='';
+  teams.forEach((t,i)=>{
+    const d=document.createElement('div'); d.className='tbar'; d.dataset.team=i;
+    d.innerHTML='<span class="nm" style="color:'+t.color+'">'+t.name.split(' ')[0]+'</span><div class="bg"><div class="fl" style="background:'+t.color+'"></div></div>';
+    c.appendChild(d);
+  });
+  updateHUD();
+}
+function updateHUD(){
+  teams.forEach((t,i)=>{
+    const total=t.worms.reduce((s,w)=>s+w.maxhp,0);
+    const cur=t.worms.reduce((s,w)=>s+(w.alive?w.health:0),0);
+    const bar=document.querySelector('.tbar[data-team="'+i+'"] .fl');
+    if(bar) bar.style.width=(100*cur/total)+'%';
+  });
+}
+let infoTimer=0;
+function flashInfo(txt){ document.getElementById('turninfo').textContent=txt; infoTimer=120; }
+function updateTurnInfo(){
+  if(infoTimer>0){ infoTimer--; if(infoTimer===0) document.getElementById('turninfo').textContent=''; return; }
+  if(phase==='AIM'||phase==='RETREAT'){
+    const t=curTeam(), w=curWorm();
+    document.getElementById('turninfo').textContent=(w?w.name:'')+' — '+t.name + (phase==='RETREAT'?'  (retreat!)':'');
+  }
+}
+
+//==================================================================
+// MAIN LOOP
+//==================================================================
+let last=0;
+function loop(ts){
+  requestAnimationFrame(loop);
+  frame++;
+  const dt=Math.min(0.05,(ts-last)/1000); last=ts;
+
+  // input -> control
+  if(canControl()){
+    const w=curWorm();
+    if(keys.left) walkWorm(w,-1);
+    if(keys.right) walkWorm(w,1);
+    if(phase==='AIM'&&!firedThisTurn){
+      if(keys.up) w.aim=clamp(w.aim+0.025,-0.2,1.5);
+      if(keys.down) w.aim=clamp(w.aim-0.025,-0.2,1.5);
+    }
+  }
+  // charging power
+  if(charging){ power=Math.min(1,power+0.018); document.getElementById('powerfill').style.width=(power*100)+'%';
+    if(power>=1) fireUp(); }
+
+  // timers
+  if(phase==='AIM'){ turnTimer-=dt; if(turnTimer<=0){ turnTimer=0; firedThisTurn=true; phase='RETREAT'; retreatTimer=Math.min(retreatTimer,1.0); } }
+  else if(phase==='RETREAT'){ retreatTimer-=dt; resolveElapsed+=dt; }
+
+  // physics
+  for(const w of worms) physWorm(w);
+  for(const p of projectiles) physProj(p);
+  projectiles=projectiles.filter(p=>!p.dead);
+  updateParticles();
+  updateFloaters();
+
+  // aftermath linger: when the last projectile clears, hold a couple of seconds
+  // so players actually see the explosion before the phone is passed on.
+  const anyProj = projectiles.length>0;
+  if(wasProj && !anyProj) aftermathTimer = AFTERMATH_TIME;
+  wasProj = anyProj;
+  if(aftermathTimer>0) aftermathTimer-=dt;
+
+  // end-of-turn check (velocity-based settle so a wedged worm can never hang it)
+  const settled = !anyProj && worms.every(w=> !w.alive || (Math.abs(w.vx)<0.6 && Math.abs(w.vy)<0.8));
+  if(phase==='RETREAT'){
+    if((settled && retreatTimer<=0 && aftermathTimer<=0) || resolveElapsed>MAX_RESOLVE_TIME){
+      endTurn();
+    }
+  }
+  // safety: if the active worm dies during AIM (e.g. walks into the sea), move to wrap-up
+  if(phase==='AIM' && (!curWorm() || !curWorm().alive)){
+    firedThisTurn=true; phase='RETREAT'; retreatTimer=0.4; resolveElapsed=0;
+  }
+
+  updateCamera();
+  updateClouds();
+  updateTurnInfo();
+  // SWAP button only usable before moving/firing
+  const sw=document.getElementById('bSwitch');
+  const canSwap = phase==='AIM' && !firedThisTurn && !movedThisTurn;
+  sw.style.opacity = canSwap? '1' : '0.4';
+  render();
+
+  // HUD timer text
+  if(phase==='AIM') document.getElementById('timer').textContent=Math.ceil(turnTimer);
+  else if(phase==='RETREAT') document.getElementById('timer').textContent=Math.max(0,Math.ceil(Math.max(retreatTimer,aftermathTimer)));
+  document.getElementById('wind').innerHTML='Wind: '+windArrows();
+}
+function windArrows(){
+  const n=Math.round(Math.abs(wind)*5);
+  if(n===0) return '·';
+  const ar=wind>0?'▶':'◀';
+  return '<span style="color:'+(n>3?'#ff6':'#cfe')+'">'+ar.repeat(n)+'</span>';
+}
+function updateParticles(){
+  for(const p of particles){
+    if(p.kind==='spark'){ p.vy+=0.25; p.x+=p.vx; p.y+=p.vy; p.vx*=0.97; }
+    else if(p.kind==='smoke'){ p.y+=p.vy||-0.4; p.x+=p.vx||0; p.r+=0.25; }
+    else if(p.kind==='splash'){ p.vy+=0.3; p.x+=p.vx; p.y+=p.vy; }
+    else if(p.kind==='flash'){}
+    p.life--;
+  }
+  particles=particles.filter(p=>p.life>0);
+}
+function updateFloaters(){ for(const f of floaters){ f.y+=f.vy; f.life--; } floaters=floaters.filter(f=>f.life>0); }
+
+//==================================================================
+// CLOUDS / BACKGROUND
+//==================================================================
+function initClouds(){
+  clouds=[]; for(let i=0;i<10;i++) clouds.push({x:Math.random()*WORLD_W, y:40+Math.random()*WORLD_H*0.32, s:0.5+Math.random()*1.2, sp:0.1+Math.random()*0.2});
+  birds=[]; for(let i=0;i<5;i++) birds.push({x:Math.random()*WORLD_W, y:50+Math.random()*WORLD_H*0.28, sp:0.3+Math.random()*0.4, ph:Math.random()*6.28});
+}
+function updateClouds(){
+  for(const c of clouds){ c.x+=c.sp + wind*0.3; if(c.x>WORLD_W+120) c.x=-120; if(c.x<-120) c.x=WORLD_W+120; }
+  for(const b of birds){ b.x+=b.sp + wind*0.5; if(b.x>WORLD_W+60) b.x=-60; if(b.x<-60) b.x=WORLD_W+60; }
+}
+function drawSun(){
+  // fixed in the top-right of the screen (drawn before the camera transform)
+  const sx=cssW-58, sy=58, r=30;
+  const gl=ctx.createRadialGradient(sx,sy,4,sx,sy,r*2.2);
+  gl.addColorStop(0,'rgba(255,247,200,0.9)'); gl.addColorStop(0.4,'rgba(255,236,150,0.35)'); gl.addColorStop(1,'rgba(255,236,150,0)');
+  ctx.fillStyle=gl; ctx.beginPath(); ctx.arc(sx,sy,r*2.2,0,6.2832); ctx.fill();
+  ctx.fillStyle='#ffe06b'; ctx.beginPath(); ctx.arc(sx,sy,r,0,6.2832); ctx.fill();
+  ctx.fillStyle='#fff3b0'; ctx.beginPath(); ctx.arc(sx,sy,r*0.7,0,6.2832); ctx.fill();
+}
+function drawBirds(){
+  ctx.strokeStyle='rgba(40,50,60,0.55)'; ctx.lineWidth=1.6;
+  for(const b of birds){ const f=Math.sin(frame*0.18+b.ph)*4; ctx.beginPath();
+    ctx.moveTo(b.x-6,b.y+f*0.3); ctx.quadraticCurveTo(b.x,b.y-f, b.x+0,b.y);
+    ctx.quadraticCurveTo(b.x,b.y-f, b.x+6,b.y+f*0.3); ctx.stroke(); }
+}
+
+//==================================================================
+// RENDER
+//==================================================================
+function render(){
+  // shake
+  let ox=0, oy=0;
+  if(shakeT>0){ shakeT--; ox=(Math.random()*2-1)*shake; oy=(Math.random()*2-1)*shake; shake*=0.85; }
+  ctx.clearRect(0,0,cssW,cssH);
+  // sky gradient
+  const sky=ctx.createLinearGradient(0,0,0,cssH);
+  sky.addColorStop(0,'#7ec8ef'); sky.addColorStop(0.6,'#a7e0f5'); sky.addColorStop(1,'#d4f0e0');
+  ctx.fillStyle=sky; ctx.fillRect(0,0,cssW,cssH);
+  drawSun();
+
+  ctx.save();
+  ctx.translate(ox,oy);
+  ctx.scale(zoom,zoom);
+  ctx.translate(-cam.x,-cam.y);
+
+  // distant parallax hills
+  drawParallax();
+  // birds + clouds
+  drawBirds();
+  // clouds
+  for(const c of clouds) drawCloud(c.x,c.y,c.s);
+  // terrain (blit visible region)
+  ctx.drawImage(terrCan, 0,0);
+  // target marker for target weapons (rendered via tap handled separately) - draw aim help
+  drawWorms();
+  drawProjectiles();
+  drawParticlesFx();
+  drawFloaters();
+  drawAim();
+  ctx.restore();
+}
+function drawParallax(){
+  ctx.fillStyle='rgba(120,170,140,0.5)';
+  ctx.beginPath(); ctx.moveTo(0,WORLD_H);
+  for(let x=0;x<=WORLD_W;x+=40){ ctx.lineTo(x, WORLD_H*0.55 + Math.sin(x*0.002+1)*60 + 80); }
+  ctx.lineTo(WORLD_W,WORLD_H); ctx.fill();
+  ctx.fillStyle='rgba(90,140,110,0.45)';
+  ctx.beginPath(); ctx.moveTo(0,WORLD_H);
+  for(let x=0;x<=WORLD_W;x+=40){ ctx.lineTo(x, WORLD_H*0.6 + Math.sin(x*0.0015+4)*80 + 120); }
+  ctx.lineTo(WORLD_W,WORLD_H); ctx.fill();
+}
+function drawCloud(x,y,s){
+  ctx.save(); ctx.translate(x,y); ctx.scale(s,s);
+  ctx.fillStyle='rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(0,0,18,0,6.2832); ctx.arc(20,4,22,0,6.2832); ctx.arc(44,2,18,0,6.2832); ctx.arc(22,-12,16,0,6.2832);
+  ctx.fill(); ctx.restore();
+}
+function drawWorms(){
+  for(const w of worms){
+    if(!w.alive){ drawGrave(w); continue; }
+    const t=teams[w.team];
+    const isActive = (w===curWorm() && (phase==='AIM'||phase==='RETREAT'));
+    const walking = (frame - (w.walking||-99)) < 6;
+    // gentle idle breathing bob when grounded & still; a quicker waddle when walking
+    let bob=0, squash=0;
+    if(walking){ bob=Math.sin(frame*0.55)*1.6; squash=Math.cos(frame*0.55)*0.12; }
+    else if(w.onGround){ bob=Math.sin((frame+w.seed)*0.07)*0.7; }
+    // blink timer
+    if(w.blinkT!==undefined){ w.blinkT--; if(w.blinkT<=0) w.blinkT = (Math.random()<0.5?6:200); }
+    const blinking = w.blinkT!==undefined && w.blinkT<8;
+
+    ctx.save(); ctx.translate(w.x, w.y+bob);
+    // active highlight arrow
+    if(isActive && phase==='AIM'){
+      ctx.fillStyle='#ffe14d'; ctx.strokeStyle='#7a5800'; ctx.lineWidth=1;
+      const by=-R-18 - Math.abs(Math.sin(frame*0.1))*4;
+      ctx.beginPath(); ctx.moveTo(0,by+10); ctx.lineTo(-7,by); ctx.lineTo(7,by); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+    ctx.scale(w.facing,1);
+    // shadow (stays on the ground, so undo bob)
+    ctx.fillStyle='rgba(0,0,0,0.18)'; ctx.beginPath(); ctx.ellipse(0,R-1-bob,R*0.9,4,0,0,6.2832); ctx.fill();
+    // body
+    ctx.save(); ctx.scale(1+squash,1-squash);
+    const g=ctx.createRadialGradient(-3,-3,2,0,0,R+2);
+    g.addColorStop(0, lighten(t.color,40)); g.addColorStop(1,t.color);
+    ctx.fillStyle=g; ctx.strokeStyle=t.dark; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.ellipse(0,0,R-1,R,0,0,6.2832); ctx.fill(); ctx.stroke();
+    // eyes
+    if(blinking){
+      ctx.strokeStyle='#222'; ctx.lineWidth=1.4;
+      ctx.beginPath(); ctx.moveTo(0,-3); ctx.lineTo(4,-3); ctx.moveTo(5.5,-3); ctx.lineTo(9.5,-3); ctx.stroke();
+    } else {
+      ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(2,-3,3.2,0,6.2832); ctx.arc(7,-3,3.2,0,6.2832); ctx.fill();
+      // pupils glance toward aim when active
+      const gl = isActive? clamp(w.aim*1.5,-1,1.2) : 0.4;
+      ctx.fillStyle='#222'; ctx.beginPath(); ctx.arc(3+1,-3-gl,1.5,0,6.2832); ctx.arc(8,-3-gl,1.5,0,6.2832); ctx.fill();
+    }
+    // mouth
+    ctx.strokeStyle='#3a1a1a'; ctx.lineWidth=1.4; ctx.beginPath(); ctx.arc(4,3,3,0.1,Math.PI-0.1); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+    // held weapon when it's this worm's turn to aim
+    if(isActive && phase==='AIM' && !firedThisTurn) drawHeldWeapon(w,bob);
+    // name + health
+    drawWormLabel(w,t,isActive);
+  }
+}
+function drawHeldWeapon(w,bob){
+  const wp=WEAPONS[curWeapon];
+  if(wp.mode==='skip') return;
+  const v=aimVec(w);
+  const hx=w.x+v.x*(R+8), hy=w.y+bob+v.y*(R+8);
+  ctx.save(); ctx.translate(hx,hy);
+  ctx.font='17px Arial'; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.fillText(wp.icon, 0, 0);
+  ctx.restore();
+  ctx.textBaseline='alphabetic';
+}
+function drawWormLabel(w,t,isActive){
+  ctx.save();
+  ctx.translate(w.x, w.y-R-15);
+  ctx.font='bold 11px Arial'; ctx.textAlign='left'; ctx.textBaseline='middle';
+  const nameTxt=w.name+' ';
+  const hpTxt=String(w.health);
+  const nameW=ctx.measureText(nameTxt).width;
+  const hpW=ctx.measureText(hpTxt).width;
+  const tw=nameW+hpW+12;
+  // background pill
+  ctx.fillStyle=isActive?'rgba(0,0,0,0.6)':'rgba(0,0,0,0.42)';
+  roundRect(-tw/2,-9,tw,18,5); ctx.fill();
+  if(isActive){ ctx.strokeStyle='#ffe14d'; ctx.lineWidth=1.5; ctx.stroke(); }
+  const startX=-tw/2+6;
+  // name (team colour, white if active)
+  ctx.fillStyle=isActive?'#fff':lighten(t.color,30);
+  ctx.fillText(nameTxt, startX, 1);
+  // health number coloured by remaining hp
+  const hp=w.health/w.maxhp;
+  ctx.fillStyle = hp>0.5?'#86f786':(hp>0.25?'#ffd23f':'#ff6060');
+  ctx.fillText(hpTxt, startX+nameW, 1);
+  ctx.restore();
+  ctx.textBaseline='alphabetic';
+}
+function drawGrave(w){
+  ctx.save(); ctx.translate(w.x,w.y);
+  ctx.fillStyle='#bbb'; ctx.strokeStyle='#777'; ctx.lineWidth=2;
+  roundRect(-7,-12,14,16,6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle='#888'; ctx.font='10px Arial'; ctx.textAlign='center'; ctx.fillText('✝',0,-1);
+  ctx.restore();
+}
+function drawProjectiles(){
+  for(const p of projectiles){
+    ctx.save(); ctx.translate(p.x,p.y);
+    if(p.type==='sheep'){
+      // parachute on the way down
+      if(p.chute){ ctx.strokeStyle='#fff'; ctx.fillStyle='rgba(240,240,255,0.9)'; ctx.lineWidth=1.5;
+        ctx.beginPath(); ctx.arc(0,-22,13,Math.PI,0); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(-12,-22); ctx.lineTo(-3,-8); ctx.moveTo(12,-22); ctx.lineTo(3,-8); ctx.stroke(); }
+      const hop = (p.vy<-0.5)?-1:(p.vy>0.5?1:0); // squash/stretch a touch
+      ctx.scale(p.dir,1);
+      ctx.font=(p.wp&&p.wp.id==='supersheep'?'24px':'20px')+' Arial'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.save(); ctx.scale(1, 1+hop*0.08); ctx.fillText('🐑',0,0); ctx.restore();
+      if(p.wp&&p.wp.id==='supersheep'){ ctx.fillStyle='#e33'; ctx.fillRect(-12,-3,7,6); } // little cape
+    }
+    else if(p.type==='nana'){ ctx.rotate(p.spin||0); ctx.font='20px Arial'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('🍌',0,0); }
+    else if(p.wp&&p.wp.holy){ ctx.font='20px Arial'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('😇',0,0); }
+    else if(p.type==='airbomb'){ ctx.rotate(Math.atan2(p.vy,p.vx)+Math.PI/2); ctx.fillStyle='#333'; roundRect(-3,-8,6,16,3); ctx.fill(); ctx.fillStyle='#c33'; ctx.fillRect(-3,5,6,3); }
+    else if(p.wp&&p.wp.id==='grenade'){ ctx.rotate(p.spin||0); ctx.fillStyle='#2c5'; ctx.beginPath(); ctx.arc(0,0,7,0,6.2832); ctx.fill(); ctx.fillStyle='#063'; ctx.fillRect(-2,-10,4,4); }
+    else if(p.wp&&(p.wp.id==='cluster'||p.type==='frag')){ ctx.fillStyle='#444'; ctx.beginPath(); ctx.arc(0,0,p.type==='frag'?5:8,0,6.2832); ctx.fill(); ctx.fillStyle='#f93'; ctx.fillRect(-1.5,-(p.type==='frag'?8:11),3,4); }
+    else if(p.wp&&p.wp.id==='dynamite'){ ctx.fillStyle='#c0392b'; roundRect(-4,-12,8,24,3); ctx.fill(); ctx.fillStyle='#222'; ctx.fillRect(-1,-15,2,5); const f=(p.fuse||0); if(Math.floor(frame/4)%2&&f>0){ctx.fillStyle='#ff0'; ctx.beginPath(); ctx.arc(0,-15,3,0,6.2832); ctx.fill();} }
+    else { // bazooka rocket
+      ctx.rotate(Math.atan2(p.vy,p.vx));
+      ctx.fillStyle='#d33'; roundRect(-9,-4,16,8,3); ctx.fill();
+      ctx.fillStyle='#ccc'; ctx.beginPath(); ctx.moveTo(7,-4); ctx.lineTo(13,0); ctx.lineTo(7,4); ctx.fill();
+      ctx.fillStyle='#fb3'; ctx.beginPath(); ctx.moveTo(-9,-3); ctx.lineTo(-15,0); ctx.lineTo(-9,3); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+function drawParticlesFx(){
+  for(const p of particles){
+    const a=p.life/p.max;
+    if(p.kind==='spark'){ ctx.fillStyle=p.col; ctx.globalAlpha=a; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.2832); ctx.fill(); }
+    else if(p.kind==='smoke'){ ctx.fillStyle='rgba(120,120,120,'+(a*0.5)+')'; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.2832); ctx.fill(); }
+    else if(p.kind==='flash'){ ctx.globalAlpha=a; const g=ctx.createRadialGradient(p.x,p.y,2,p.x,p.y,p.r); g.addColorStop(0,'#fff'); g.addColorStop(0.4,'#ffd23f'); g.addColorStop(1,'rgba(255,90,40,0)'); ctx.fillStyle=g; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.2832); ctx.fill(); }
+    else if(p.kind==='splash'){ ctx.fillStyle='rgba(90,170,230,'+a+')'; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,6.2832); ctx.fill(); }
+    ctx.globalAlpha=1;
+  }
+}
+function drawFloaters(){
+  ctx.textAlign='center'; ctx.font='bold 14px Arial';
+  for(const f of floaters){ ctx.globalAlpha=Math.min(1,f.life/20); ctx.fillStyle=f.col; ctx.strokeStyle='#000'; ctx.lineWidth=3;
+    ctx.strokeText(f.txt,f.x,f.y); ctx.fillText(f.txt,f.x,f.y); }
+  ctx.globalAlpha=1;
+}
+function drawAim(){
+  if(phase!=='AIM'||firedThisTurn) return;
+  const w=curWorm(); if(!w||!w.alive) return;
+  const wp=WEAPONS[curWeapon];
+  if(wp.mode==='target'){
+    // crosshair at camera center hint? skip; show text only
+    return;
+  }
+  if(wp.mode==='skip') return;
+  const v=aimVec(w);
+  ctx.strokeStyle='rgba(255,255,255,0.5)'; ctx.lineWidth=2; ctx.setLineDash([4,5]);
+  ctx.beginPath(); ctx.moveTo(w.x+v.x*(R+4), w.y+v.y*(R+4));
+  for(let i=1;i<=6;i++){ ctx.lineTo(w.x+v.x*(R+4+i*14), w.y+v.y*(R+4+i*14)); }
+  ctx.stroke(); ctx.setLineDash([]);
+  // crosshair
+  const cx=w.x+v.x*(R+4+6*14+10), cy=w.y+v.y*(R+4+6*14+10);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,6,0,6.2832); ctx.moveTo(cx-9,cy); ctx.lineTo(cx+9,cy); ctx.moveTo(cx,cy-9); ctx.lineTo(cx,cy+9); ctx.stroke();
+}
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function lighten(hex,amt){ const n=parseInt(hex.slice(1),16); let r=(n>>16)+amt,g=((n>>8)&255)+amt,b=(n&255)+amt; r=Math.min(255,r);g=Math.min(255,g);b=Math.min(255,b); return 'rgb('+r+','+g+','+b+')'; }
+
+//==================================================================
+// RESIZE
+//==================================================================
+function resize(){
+  cssW=window.innerWidth; cssH=window.innerHeight; dpr=Math.min(2,window.devicePixelRatio||1);
+  canvas.width=cssW*dpr; canvas.height=cssH*dpr;
+  canvas.style.width=cssW+'px'; canvas.style.height=cssH+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  // Show roughly VIEW_H world-units of height so worms are a good size and we
+  // have vertical room to follow the action. Landscape phones are short, so we
+  // show less world height there to keep the worms a comfortable size.
+  const landscape = cssW>cssH;
+  const VIEW_H = landscape ? 480 : 600;
+  zoom=cssH/VIEW_H;
+  // never show more than the whole world height
+  if(WORLD_H*zoom < cssH) zoom=cssH/WORLD_H;
+  // ensure the world is at least as wide as the screen
+  if(WORLD_W*zoom < cssW) zoom=cssW/WORLD_W;
+  cam.x=clamp(cam.x,0,camMaxX());
+  cam.y=clamp(cam.y,0,camMaxY());
+}
+window.addEventListener('resize',resize);
+window.addEventListener('orientationchange',()=>setTimeout(resize,200));
+
+//==================================================================
+// START SCREEN WIRING
+//==================================================================
+function refreshSetup(){
+  document.getElementById('teamVal').textContent=cfgTeams;
+  document.getElementById('wormVal').textContent=cfgWorms;
+  const prev=document.getElementById('teamPreview'); prev.innerHTML='';
+  for(let i=0;i<cfgTeams;i++){ const d=document.createElement('div');
+    d.style.cssText='display:flex;align-items:center;gap:4px;font-size:12px;';
+    d.innerHTML='<span style="width:14px;height:14px;border-radius:50%;display:inline-block;background:'+TEAM_DEFS[i].color+';border:1px solid #fff"></span>'+TEAM_DEFS[i].name.split(' ')[0];
+    prev.appendChild(d); }
+}
+document.getElementById('teamMinus').onclick=()=>{ cfgTeams=Math.max(2,cfgTeams-1); refreshSetup(); };
+document.getElementById('teamPlus').onclick =()=>{ cfgTeams=Math.min(4,cfgTeams+1); refreshSetup(); };
+document.getElementById('wormMinus').onclick=()=>{ cfgWorms=Math.max(1,cfgWorms-1); refreshSetup(); };
+document.getElementById('wormPlus').onclick =()=>{ cfgWorms=Math.min(4,cfgWorms+1); refreshSetup(); };
+document.getElementById('startBtn').onclick=()=>{ initAudio(); startMatch(); };
+document.getElementById('passBtn').onclick=()=>{ initAudio(); startTurn(); };
+document.getElementById('rematchBtn').onclick=()=>{ document.getElementById('win').style.display='none'; startMatch(); };
+document.getElementById('menuBtn').onclick=()=>{ document.getElementById('win').style.display='none'; document.getElementById('start').style.display='flex'; phase='START'; };
+
+//==================================================================
+// BOOT
+//==================================================================
+resize();
+refreshSetup();
+requestAnimationFrame(loop);
+})();
+</script>
+
+<!-- PWA service worker: enables offline play + install. No-op when opened from
+     file:// (service workers require https or localhost). -->
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('sw.js').catch(function(err){
+      console.log('SW registration skipped:', err && err.message);
+    });
+  });
+}
+</script>
+</body>
+</html>
